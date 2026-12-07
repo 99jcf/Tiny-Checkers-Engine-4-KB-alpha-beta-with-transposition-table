@@ -1,142 +1,2 @@
-import json,os,urllib.request
-E=os.environ["MAKEFUN_ENV_URL"]
-FL="abcdefgh"
-SQ=[FL[2*(i%4)+(i//4&1)]+str(i//4+1) for i in range(32)]
-NB=[];JP=[]
-for i in range(32):
- r,f=i//4,2*(i%4)+(i//4&1);ns=[];js=[]
- for df,dr in((1,1),(1,-1),(-1,1),(-1,-1)):
-  a,b=f+df,r+dr
-  if 0<=a<8 and 0<=b<8:
-   j=b*4+(a-(b&1))//2;ns+=[j];c,e=f+2*df,r+2*dr
-   js+=[(j,e*4+(c-(e&1))//2)if 0<=c<8 and 0<=e<8 else None]
-  else:ns+=[None];js+=[None]
- NB+=[ns];JP+=[js]
-def caps(bd,i,sd):
- p=bd[i];res=[]
- ds=(0,1,2,3)if p.isupper()else((0,2)if sd=='b'else(1,3))
- for d in ds:
-  j=JP[i][d]
-  if j:
-   m,l=j;q=bd[m]
-   if q!='.'and q.lower()!=sd and bd[l]=='.':
-    bd[i]=bd[m]='.';bd[l]=p
-    if(p=='b'and l>=28)or(p=='w'and l<4):res+=[[i,l]]
-    else:
-     s=caps(bd,l,sd);res+=[[i]+x for x in s]if s else[[i,l]]
-    bd[i]=p;bd[m]=q;bd[l]='.'
- return res
-def capm(bd,sd):
- own=('b','B')if sd=='b'else('w','W');res=[]
- for i in range(32):
-  if bd[i]in own:res+=caps(bd,i,sd)
- return res
-def gen(bd,sd):
- cs=capm(bd,sd)
- if cs:return cs
- own=('b','B')if sd=='b'else('w','W');ms=[]
- for i in range(32):
-  p=bd[i]
-  if p in own:
-   ds=(0,1,2,3)if p.isupper()else((0,2)if sd=='b'else(1,3))
-   for d in ds:
-    j=NB[i][d]
-    if j is not None and bd[j]=='.':ms+=[[i,j]]
- return ms
-def apply(bd,mv):
- bd=list(bd);p=bd[mv[0]];bd[mv[0]]='.';cap=0
- for a,b in zip(mv,mv[1:]):
-  if abs(a//4-b//4)==2:
-   for d in range(4):
-    j=JP[a][d]
-    if j and j[1]==b:bd[j[0]]='.';cap=1
- l=mv[-1]
- if p=='b'and l>=28:p='B'
- if p=='w'and l<4:p='W'
- bd[l]=p
- return bd,cap
-def ev(bd):
- s=0;n=0
- for i,p in enumerate(bd):
-  if p=='.':continue
-  n+=1;r=i//4;f=2*(i%4)+(r&1);c=6 if f in(3,4)and 2<=r<=5 else 0
-  if p=='B':s+=300+2*c
-  elif p=='W':s-=300+2*c
-  elif p=='b':s+=100+r*7+c+(8 if r==0 else 0)
-  else:s-=100+(7-r)*7+c+(8 if r==7 else 0)
- if n<12:s+=s//4
- return s
-def evs(bd,sd):
- v=ev(bd);return v if sd=='b'else-v
-TT={};N=[0];CAP=[24000];PL=[0]
-class TO(Exception):pass
-def Q(bd,sd,nc,al,be,ply):
- if nc>=40 or PL[0]+ply>=400:return 0
- N[0]+=1
- if N[0]>CAP[0]:raise TO
- cm=capm(bd,sd)
- if not cm:return evs(bd,sd)
- op='w'if sd=='b'else'b';bst=-10**9
- for m in cm:
-  b2,_=apply(bd,m);v=-Q(b2,op,0,-be,-al,ply+1)
-  if v>bst:bst=v
-  if v>al:al=v
-  if al>=be:break
- return bst
-def S(bd,sd,nc,dep,al,be,ply):
- if nc>=40 or PL[0]+ply>=400:return 0
- if dep<=0:return Q(bd,sd,nc,al,be,ply)
- N[0]+=1
- if N[0]>CAP[0]:raise TO
- key=(''.join(bd),sd);tt=TT.get(key);bm=None
- if tt:
-  if tt[0]>=dep:
-   if tt[2]==0:return tt[1]
-   if tt[2]==1:al=max(al,tt[1])
-   else:be=min(be,tt[1])
-   if al>=be:return tt[1]
-  bm=tt[3]
- mv=gen(bd,sd)
- if not mv:return-99999+ply
- mv.sort(key=lambda m:(m!=bm,-len(m)))
- op='w'if sd=='b'else'b';bst=-10**9;a0=al
- for m in mv:
-  b2,cp=apply(bd,m);v=-S(b2,op,0 if cp else nc+1,dep-1,-be,-al,ply+1)
-  if v>bst:bst,bm=v,m
-  if v>al:al=v
-  if al>=be:break
- TT[key]=(dep,bst,2 if bst<=a0 else 1 if bst>=be else 0,bm)
- return bst
-def choose(g):
- ps=g["position"].split();bd=list(ps[0]);sd=ps[1];nc=int(ps[2])
- PL[0]=g["plies"];mv=gen(bd,sd);legal=g["legal_moves"]
- if len(mv)==1:cand=mv[0]
- else:
-  n=sum(1 for p in bd if p!='.')
-  CAP[0]=25000 if n>14 else 19000 if n>8 else 13000
-  if PL[0]>200:CAP[0]=min(CAP[0],12000)
-  if len(TT)>150000:TT.clear()
-  N[0]=0;cand=mv[0];op='w'if sd=='b'else'b';dep=2
-  while dep<=48:
-   try:
-    al=-10**9;bst=-10**9;bm=cand
-    for m in sorted(mv,key=lambda m:(m!=cand,-len(m))):
-     b2,cp=apply(bd,m);v=-S(b2,op,0 if cp else nc+1,dep-1,-10**9,-al,1)
-     if v>bst:bst,bm=v,m
-     if v>al:al=v
-    cand=bm
-   except TO:break
-   dep+=1
-   if N[0]>CAP[0]*0.85:break
- s=''.join(SQ[x]for x in cand)
- if s not in legal:
-  s=max(legal,key=lambda lg:evs(apply(bd,[SQ.index(lg[k:k+2])for k in range(0,len(lg),2)])[0],sd))
- return s
-def post(path,body):
- req=urllib.request.Request(E+path,data=json.dumps(body).encode(),headers={"content-type":"application/json"})
- with urllib.request.urlopen(req)as res:return json.load(res)
-while True:
- g=post("/game",{})
- if g["status"]=="done":break
- while g["status"]=="your_move":
-  g=post("/move",{"game":g["game"],"move":choose(g)})
+#coding:l1
+import lzma;exec(lzma.decompress('\x000\0\0�)\0\0\0\0\0\0\x004�%ů^����2h1$�41��~�t�򲥟�i�\r�r����x� �HS\n#���=!^�~�a�\0n͐������,.��IN=q�nk�}aȮ�AtsgMenG��/[�e]�S�;9�u�*疭�*�PUĨ0s-����,[HT����"����ae�[�n->��ֈ���r2�6�R�?4ϓ�k�g��u>H:u����D�R�����I�\\���B���Ɋ����q�i���N3���9�k4O����]�y�,^{c�Z+$Vٓ�f�%BP߳x}d�+-W{]�bb{Y�)��":��H?�V?~x����(�99�6�ͥud��;�+���"Ƈ�I��ؠ����z�	�	B�i)p��)������>D%_��l���T�"�Zr�t 2!���&�ئ�9f�E�ڲ�=f�8�d<�^H82��N���L��$F��j`-z��D�D_2=���Kl�� ,����r~�����!cg`�ջ4�J�1$�c�n�bd�\n��]%�Z} ��L���\r���&�u�1�??ڦ3���]�`D�u%q����W��]S��[2�|�2F3�D��O�^ ,�25ܳ"jp��6!��8�U9��d�1���P����Si-F�V���`P�»��-��������`��͋��@\r��l&�p�[,���;G�Cu�*�e�lc��;!܋\'��	��\0����ԓu��X�P[�xjS8���F=c�ٿP�/��Cy�h-	�)g�o~�>��h��c�Ov���4@��ʦe�di� �\0w�]��4���)%@(�]�.�f� ���+�����2QwO[]�g�m�E*Bu�G�UR��5\n�Ż�C�F���:�{ʐ!&IA_`z�j�0}CO%�=�B*������4�	�H�.7�����ӎ��/���zpA��Q�?I�ctQG#������@�6�$�G��߅W���Uk�����@����ѵ�Z;p�@c�U�ϋ�W�I^ǡ�3tOx��\r���=�M��4#H0�H����Ƀ�T�j����U����[��3s��A�33�&���r��r[��K�>Fp��*gX���P^zj����E6��\r�����7��-x�CT1bH\\�vΨ��\n��;��6]�f������+���jW�>{�/�d��|�[�e>$x̚R�{u��Ԅ��6P+u�h_�r-t�s����,��F��cQ�IJ]��+Pn�Cj��7��̓$��-��A^n��ޠy���c���}��Kj���rN�?4V�����\0��XQS��N�+1�ݑW��ɉ-7�4*�����T^*�X�����GC��6#�7uM�r\'��)���w���ߖ��I���R���J�с˟��!Ttq�luЁ����\\\r���K\'ې��`u��m|vn��|q�M=�\r�F��f�n��퍑�\\5���^PA��6�4vJ�]�\'aD�����{<P�+)#@�Ȼ������σ���Ȝ3�#���m�_\\�C��:K��)(}	���@/zE���/��<���	Np�R<?�o]��F�n㸇Ve%�v��aQx3b���(�.2\0{jhE��=?��,������\nB�9�V��Sq�-�Y5,u�;J)-VT_Jȅ�Ә�2����u�)��wN(��6�6=p\\_/X��|�&����q2�#�"5�j��<e���g���`o�a�9H^�e�+l���>����ܸ����/��3XO�[�Kzd�k�\'�%DϿ`�\0��UHn{tU�߿��X����(�F�h ��� \\ zKu��@�6�)��� be��[8�\\�v��cwX�aR���m�#uu�W���WL&���S{�i���8��a���^Y��_5�a�J�PΙ�M͝�D�x�G�n�ڸ���>��{%��\rT��[��̈́U���\r~1��<FGf?�3s�h7���Cp�5P����E(�;C?y\0#���E�#"I�V�(\0��W���&1����Vҗ�-�ޒ���7�X��s�$���ڶ{C�Dv<��j����~�@_�?Q��$��z�l���S�:Y��a4\'���L��y5=�O������k��?P�v�Rk������q����������W�x�y�em�\r�y�θD2y��8�*b�<:U�g>쨯*��޽\0������G4�5���Փ�B���)�2\0���D��_�E�{�ǚ�~¥�/q����.y�+��QH�b���h��4�R����\0)"aX���"���\'5�4ɸ�K�G�pzб%���R|��X����&Z�u�N�\n�kz:O�M�q�1�-��3���S#"�9T�\r��U�G�}��g��5JG;�ᶦw��Y�&Ѯ�&�Xx�ЬK�nR\'Tڔ�I#��F��Y�t�{�5}%�9�j2���8#������N�\0��qe�6��u�$����|+5��m�ꭌ{�D�.�V�F.�5Fx_>~�m\n�6��g���[�a�Ai�o	烫��J-��a�6�\r@i��p�OSV�Bv-��\'1����2&�R>�C�a2ݛ"^&��Ge��&���u�fe	-�Y��T3�N�ބp�t}���Y.�y���n/��X�B(���$�P\\1��VB��G��IIg�o>�?]@w�-ߴ�D��C����V��l5H��1�O�����M�G�Cճ^@x�j�D�4�+|�\n:K����*�V�����`}F0�u�v7�P���|�e�\rT�z�p%�Ю.?M�v��?X1��TAM]]���0��!���nfPicK&�s���(\']�@��\'�>-�O�t�,����AʴŇ/��c�$<�9+%�o��L(W�$F��>�SU�`�s���=��C��i�]\n�o���B2|oSS�o�oEwzF�s���R�&���>WM�l8Rg��2��\'��a�\ny�!��˞�X��\r�0�dE�k�%6��hp�֘�\n��+P@[�[d��̆����ǩ>U����y�h��9�sT��&���f��Q��1V<��:�w-�r��ºr�����%/����>ڱ����&��C�ıy3�J�i0_ޥZ�7���۷�\n�3a�N��JȀR����d>qR�����H�>Z�w86{)%#؀����ĥ��z�x8�ܮ;l�=�U\\�-��j�@ۍ��D��Ạ<1�R�z(9+�AtI�`s_\n� ��W8n���,������Y��H�,L}�8��_ �O6�dJM�2��q�b=3��m|��z*�~�D��V$�kL�!{����q<\r�ݛl�(����s��s-�T�\0ڄ�l���ic��IAhȲ*����l�2��%Ǯ��IƩ/���JV�����WL\n"�x���e���|��A��\n��S��X��ļt֙�X��ܷ��@;���E��jC6�O�X�{T��xI�n�?4B��̤�n�>�w�������q�[g�j��]�>������5�z�&]7�\0	&/n�5�e=��cO>[2�ߧ➛_���fg0>={-DD��*�æ��#��X��]=H�SHh�������K9��˺�kBq�y��ĕ�+�1`���٭�Lh�}MA-DD�\num/u�ٴ��l�����=D(�\r�\r\n���^x%&{��Ki�\n]��d�-��#h�`�SC��RE܅�r�\\����c��6��8D�q5�6��P��bl{O�,�N���n}����jJ�%Y�W`��A�i�R�t�U�����I���>����a��j����V��B���	w���<g߄��\'�ug�ۆ-H4�Ġ�٫�%T�.j��5���s��)���MG/9O�!��YM��v�vU킹���ҤW�\r��Aa�FHƝEA)���ʙP4�[7gg~�]��c%M��/b�)� �,?&x�S}f�z��0�wY�2��5e'.encode('l1')))
